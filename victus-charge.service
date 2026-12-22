@@ -1,0 +1,25 @@
+[Unit]
+Description=Victus battery charge control
+After=systemd-modules-load.service
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+RuntimeDirectory=victus-charge
+RuntimeDirectoryPreserve=yes
+StateDirectory=victus-charge
+StateDirectoryMode=0700
+ExecStartPre=/usr/sbin/modprobe acpi_call
+ExecStart=/usr/bin/python3 -I /usr/local/lib/victus-charge/controller.py @UID@
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+PrivateTmp=yes
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
