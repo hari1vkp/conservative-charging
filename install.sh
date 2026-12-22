@@ -6,7 +6,8 @@ app_dir="$HOME/.local/share/victus-charge"
 icons="$HOME/.local/share/icons/hicolor/scalable/apps"
 desktop="$HOME/.local/share/applications/io.local.VictusCharge.desktop"
 install -d "$app_dir" "$icons" "$(dirname "$desktop")"
-install -m644 app.py controller.py "$app_dir/"
+install -m644 app.py controller.py power_flow.py "$app_dir/"
+install -Dm644 assets/power-flow.svg.in "$app_dir/assets/power-flow.svg.in"
 install -m644 assets/icon.svg "$icons/io.local.VictusCharge.svg"
 cat > "$desktop" <<ENTRY
 [Desktop Entry]

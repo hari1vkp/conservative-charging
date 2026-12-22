@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 """Unprivileged GTK frontend for the local Victus charge service."""
 import json
-from pathlib import Path
 import socket
 import sys
 import time
@@ -12,14 +11,17 @@ gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from controller import RUN, sample
+from power_flow import PowerFlow
 
 CSS = b"""
-.hero { background: #103e40; color: #f5fffa; border-radius: 18px; padding: 22px; }
+.hero { background: #103e40; color: #f5fffa; border-radius: 18px; padding: 15px 18px; }
 .percent { font-size: 44px; font-weight: 800; letter-spacing: -2px; }
 .power { color: #80f0c6; font-weight: 700; }
 .minor { color: #c3dfd9; font-size: 10pt; }
 .detail { font-size: 10pt; }
-.hero image { color: #80f0c6; }
+.flow-title { font-weight: 700; font-size: 10pt; }
+.flow-value { color: #c3dfd9; font-size: 9pt; }
+.flow-divider { background: #396363; }
 """
 
 
@@ -32,8 +34,8 @@ def label(text='', style='', **attrs):
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title='Victus Charge', default_width=438,
-                         default_height=744, icon_name='io.local.VictusCharge')
+        super().__init__(application=app, title='Victus Charge', default_width=492,
+                         default_height=796, icon_name='io.local.VictusCharge')
         styles = Gtk.CssProvider()
         styles.load_from_string(CSS.decode())
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), styles, 600)
@@ -42,26 +44,29 @@ class Window(Adw.ApplicationWindow):
         header.add_css_class('flat')
         view.add_top_bar(header)
         self.set_content(view)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                           margin_start=22, margin_end=22, margin_top=6, margin_bottom=20)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.set_child(Adw.Clamp(child=content, maximum_size=490))
         view.set_content(scroll)
 
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         hero.add_css_class('hero')
         top = Gtk.Box(spacing=8)
         self.level = label('—', 'percent', hexpand=True)
         self.source = label('', 'power')
         self.source.set_wrap(False)
-        self.plug = Gtk.Image(icon_name='ac-adapter-symbolic')
-        for item in [self.level, self.plug, self.source]:
-            top.append(item)
+        top.append(self.level)
+        top.append(self.source)
         hero.append(top)
-        self.gauge = Gtk.DrawingArea(content_height=14)
-        self.gauge.set_draw_func(self.draw)
-        hero.append(self.gauge)
+        self.flow = PowerFlow()
+        hero.append(self.flow)
+        divider = Gtk.Separator(margin_top=5, margin_bottom=3)
+        divider.add_css_class('flow-divider')
+        hero.append(divider)
         self.battery = label('', 'minor')
+        self.battery.set_xalign(.5)
+        self.battery.set_justify(Gtk.Justification.CENTER)
         hero.append(self.battery)
         content.append(hero)
 
@@ -94,30 +99,12 @@ class Window(Adw.ApplicationWindow):
         self.note.set_justify(Gtk.Justification.CENTER)
         self.note.set_xalign(0.5)
         content.append(self.note)
-        self.percent = 0
         self.refreshing = False
         self.error = ''
         self.state = {}
         self.refresh()
         timer = GLib.timeout_add_seconds(1, self.refresh)
         self.connect('close-request', lambda *_: GLib.source_remove(timer) and False)
-
-    def draw(self, widget, ctx, width, height):
-        gap = 3
-        step = (width + gap) / 20
-        for index in range(20):
-            x = index * step
-            ctx.set_source_rgb(.21, .37, .38)
-            ctx.rectangle(x, 1, step - gap, height - 2)
-            ctx.fill()
-            fraction = min(1, max(0, self.percent / 5 - index))
-            ctx.set_source_rgb(.46, .93, .75)
-            ctx.rectangle(x, 1, fraction * (step - gap), height - 2)
-            ctx.fill()
-        if self.state.get('mode') == 'limit':
-            ctx.set_source_rgb(1, 1, 1)
-            ctx.rectangle(16 * step - 2.5, 0, 2, height)
-            ctx.fill()
 
     def send(self, command):
         try:
@@ -165,18 +152,13 @@ class Window(Adw.ApplicationWindow):
         try:
             percent, energy, plugged, status = sample()
             self.level.set_label(f'{percent}%')
-            self.percent = percent
-            self.source.set_label('AC connected' if plugged else 'On battery')
-            self.plug.set_visible(plugged)
-            self.battery.set_label(f'{status}   ·   {energy / 1e6:.1f} Wh   ·   HP Victus 15')
+            self.source.set_label('●  Live power flow')
         except (OSError, ValueError):
-            percent, plugged, status = 0, False, ''
-            self.percent = 0
+            percent, energy, plugged, status = 0, 0, None, ''
             self.level.set_label('—')
-            self.battery.set_label('Battery reading unavailable')
-            self.source.set_label('')
-            self.plug.set_visible(False)
-        self.gauge.queue_draw()
+            self.source.set_label('No data')
+        self.battery.set_label(self.flow.update(percent, energy, plugged, status, state.get('paused'),
+                                                 state.get('mode') == 'limit'))
         mode = state.get('mode')
         ready = state.get('verified', False)
         testing = mode == 'test'
@@ -186,7 +168,7 @@ class Window(Adw.ApplicationWindow):
         self.hp.set_subtitle(f"{state.get('adaptive', 'Unknown')}  ·  {state.get('active', 'Unknown')}")
         self.button.set_visible(not state.get('error') and (testing or not ready))
         self.button.set_label('Cancel test' if testing else 'Test charging pause')
-        self.button.set_sensitive(testing or (plugged and status == 'Charging' and 1 <= percent <= 94))
+        self.button.set_sensitive(testing or (plugged is True and status == 'Charging' and 1 <= percent <= 94))
         self.indicator.set_from_icon_name('emblem-ok-symbolic' if ready else 'dialog-information-symbolic')
         if state.get('error'):
             title, body = 'Controls unavailable', state['error']
@@ -194,7 +176,7 @@ class Window(Adw.ApplicationWindow):
             title, body = 'Hardware test in progress', state['message']
         elif ready:
             title, body = 'Hardware test passed', 'Normal charging' if mode == 'normal' else (
-                'Pause requested' if state['paused'] else '80% limit enabled')
+                '80% limit enabled' if mode == 'limit' else 'Pause requested')
         else:
             title = 'Firmware detected · Test required'
             body = 'Let the battery drop to 94% or less, then plug in and test while charging.'

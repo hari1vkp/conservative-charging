@@ -49,3 +49,29 @@ class WindowTests(unittest.TestCase):
         w.switches['limit'].set_active(False)
         send.assert_called_with('normal')
         w.close()
+
+    def test_live_flow(self):
+        import cairo
+        import app
+        import power_flow
+        watts = self.enterContext(patch.object(power_flow, 'battery_power', return_value=None))
+        app.Adw.init()
+        flow = power_flow.PowerFlow()
+        for ac, status, direction, label in [
+                (True, 'Charging', 1, 'Charging'),
+                (True, 'Not charging', 0, 'Paused'),
+                (True, 'Full', 0, 'Full'),
+                (False, 'Discharging', -1, 'Discharging'),
+                (True, 'Discharging', -1, 'Discharging'),
+                (None, '', None, 'Unknown')]:
+            # Even a pending pause request must reflect actual charge flow.
+            detail = flow.update(92, 40505000, ac, status, True, True)
+            self.assertEqual(flow.direction, direction)
+            self.assertEqual(flow.values[2].get_label(), label)
+            self.assertNotIn('0.0 W', detail)
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 350, 82)
+            flow.draw(flow.diagram, cairo.Context(surface), 350, 82)
+            self.assertTrue(any(surface.get_data()))
+        watts.return_value = 29.823
+        self.assertIn('29.8 W out', flow.update(60, 25000000, False, 'Discharging', False))
+        self.assertIn('29.8 W in', flow.update(60, 25000000, True, 'Charging', False))

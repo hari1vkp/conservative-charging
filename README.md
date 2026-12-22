@@ -14,6 +14,12 @@ Open **Victus Charge** from the application menu. The app starts with both contr
 
 The app cannot prove electrical isolation of the battery or guarantee adapter-only power under every load. A full battery cannot demonstrate that the command interrupted charging.
 
+## Live power flow
+
+The desktop app checks the AC connection, battery status and stored energy every second. The moving arrows show the reported direction of power flow. Their speed does not represent wattage. If the battery discharges while plugged in, both arrows point toward the laptop. The pause symbol means Linux reports a full or idle battery. The gold mark on the battery shows the 80% limit when selected.
+
+The bottom line shows battery power in watts when available. Otherwise it shows the net change in stored energy over up to 60 seconds. The measurement restarts when the AC connection or charging status changes. The laptop does not report the brick's output wattage. Closing this view leaves the charging service running.
+
 ## Controls
 
 - **Pause now** asks HP to pause immediately while AC stays connected. Unplugging, switching it off or stopping the service ends the request.
@@ -30,7 +36,7 @@ The root service uses the distribution's acpi_call kernel module. Only the insta
 
 ## Install or update
 
-From this directory, on the matching machine with Python 3, PyGObject, GTK 4.14, libadwaita 1.5, Pycairo and systemd installed, run
+From this directory, on the matching machine with Python 3, PyGObject, GTK 4.14, libadwaita 1.5, Pycairo, librsvg (`gir1.2-rsvg-2.0`) and systemd installed, run
 
 ```sh
 ./install.sh
@@ -61,6 +67,7 @@ sudo systemctl daemon-reload
 sudo rm -f /var/lib/victus-charge/{verified,limit,restore}
 rm -f ~/.local/share/applications/io.local.VictusCharge.desktop
 rm -f ~/.local/share/icons/hicolor/scalable/apps/io.local.VictusCharge.svg
-rm -f ~/.local/share/victus-charge/{app,controller}.py
+rm -f ~/.local/share/victus-charge/{app,controller,power_flow}.py
+rm -f ~/.local/share/victus-charge/assets/power-flow.svg.in
 update-desktop-database ~/.local/share/applications
 ```
